@@ -204,7 +204,60 @@ def get_normalized_sales_person(row):
     
     return normalize_sales_name(sales_person)
 
-# 战区名称标准化函数（去掉“战区/大区/区”后缀，统一空格）
+# ===== 数据脱敏工具函数 =====
+
+def desensitize_tax_number(tax_no):
+    “””脱敏税号/统一社会信用代码：保留前4位和后4位，中间用*替代”””
+    if not tax_no:
+        return tax_no
+    s = str(tax_no).strip()
+    if s.lower() in ('nan', ''):
+        return s
+    if len(s) <= 8:
+        return s
+    return s[:4] + '*' * (len(s) - 8) + s[-4:]
+
+
+def desensitize_user_id(uid):
+    “””脱敏用户ID：保留前3位和后3位，中间用*替代”””
+    if not uid:
+        return uid
+    s = str(uid).strip()
+    if s.lower() in ('nan', ''):
+        return s
+    if len(s) <= 6:
+        return s
+    return s[:3] + '*' * (len(s) - 6) + s[-3:]
+
+
+def desensitize_phone(phone):
+    “””脱敏手机/电话号码：保留前3位和后4位，中间用****替代”””
+    if not phone:
+        return phone
+    s = str(phone).strip()
+    if s.lower() in ('nan', ''):
+        return s
+    digits = re.sub(r'\D', '', s)
+    if len(digits) < 7:
+        return s
+    if len(digits) >= 11:
+        return digits[:3] + '****' + digits[-4:]
+    return digits[:3] + '****' + digits[-4:]
+
+
+def desensitize_bank_account(account):
+    “””脱敏银行账号：保留前4位和后4位，中间用*替代”””
+    if not account:
+        return account
+    s = str(account).strip()
+    if s.lower() in ('nan', ''):
+        return s
+    if len(s) <= 8:
+        return s
+    return s[:4] + '*' * (len(s) - 8) + s[-4:]
+
+
+# ===== 战区名称标准化函数（去掉”战区/大区/区”后缀，统一空格）=====
 def normalize_zone(zone_name):
     if zone_name is None:
         return ''
@@ -789,10 +842,11 @@ def get_future_expiring_customers():
                             if sales_filter != 'all' and sales_filter != sales_person:
                                 continue
                         
+                        raw_uid = str(row.get('用户ID', ''))
                         customer_info = {
-                            'id': str(row.get('用户ID', '')),
+                            'id': desensitize_user_id(raw_uid),
                             'expiry_date': expiry_date.strftime('%Y年%m月%d日'),
-                            'jdy_account': str(row.get('用户ID', '')),
+                            'jdy_account': desensitize_user_id(raw_uid),
                             'company_name': str(row.get('账号-企业名称', '')),
                             'sales_person': sales_person,
                             'zone': (normalize_zone(row.get(zone_col, '')) if zone_col else '')
@@ -1046,7 +1100,7 @@ def get_unsigned_customers():
                                 sales_person = str(row.get('责任销售中英文', ''))
                             else:
                                 sales_person = str(sales_raw)
-                            
+
                             # 计算距离到期的天数
                             days_until_expiry = (expiry_date - today).days
                             if days_until_expiry == 0:
@@ -1055,10 +1109,10 @@ def get_unsigned_customers():
                                 date_label = "明天到期"
                             else:
                                 date_label = f"{days_until_expiry}天后到期"
-                            
+
                             filtered_customers.append({
                                 'expiry_date': f"{date_label} ({expiry_date.strftime('%Y年%m月%d日')})",
-                                'jdy_account': str(row.get('用户ID', '')),
+                                'jdy_account': desensitize_user_id(str(row.get('用户ID', ''))),
                                 'company_name': str(row.get('账号-企业名称', '')),
                                 'sales_person': sales_person,
                                 'customer_stage': stage_normalized if stage_normalized else 'NA',
@@ -1329,7 +1383,7 @@ def get_expiring_customers():
 
                         expiring_customers.append({
                             'expiry_date': expiry_text,
-                            'jdy_account': str(row.get('用户ID', '')),
+                            'jdy_account': desensitize_user_id(str(row.get('用户ID', ''))),
                             'company_name': str(row.get('账号-企业名称', '')),
                             'sales_person': sales_person,
                             'customer_classification': str(row.get('客户分类', '')),
@@ -1536,10 +1590,11 @@ def query_customer():
             # 计算展示金额：优先应续ARR，否则合同金额
             amount_display = arr_display if arr_display and arr_display != '0元' else contract_display
 
+            raw_user_id = str(customer_data.get('用户ID', ''))
             results.append({
                 'account_enterprise_name': account_enterprise_name,  # 账号-企业名称
                 'company_name': str(customer_data.get('公司名称', '')),  # 公司名称
-                'tax_number': str(customer_data.get('税号', '')),  # 税号
+                'tax_number': desensitize_tax_number(str(customer_data.get('税号', ''))),  # 税号（已脱敏）
                 'version': version_val,
                 'expiry_date': expiry_date,  # 到期日期
                 'uid_arr': arr_display,  # 应续ARR
@@ -1548,7 +1603,7 @@ def query_customer():
                 'sales': sales,  # 续费责任销售
                 'sales_cn_en': sales_cn_en,  # 责任销售中英文
                 'jdy_sales': jdy_sales,  # 简道云销售
-                'user_id': str(customer_data.get('用户ID', ''))  # 保留用户ID用于兼容
+                'user_id': desensitize_user_id(raw_user_id)  # 用户ID（已脱敏）
             })
 
             logger.info(
